@@ -1,162 +1,1005 @@
 # Fortiv AI Property Recommendation System
 
-## NLP and advanced ranking upgrade
+Fortiv AI is a full-stack real-estate intelligence application for maintaining property inventory, managing leads and media, producing explainable property recommendations, and supporting authenticated Super Admin and regular-user workflows.
 
-The backend now includes a modular, rule-based natural-language pipeline in `app/services/nlp/` and a weighted ranking engine in `app/services/recommendation/`. The NLP pipeline extracts cities/localities, BHK, Indian currency budgets, area, property types, amenities and possession dates; it is designed for future spaCy, transformer or local Ollama adapters. This implementation is deterministic and is not ML-trained.
+The application combines:
 
-The ranking engine has budget, location, configuration, area, amenity and possession components (25/25/15/10/15/10 by default). All components are 0-100 and weighted components must sum to 100. Properties with inactive/sold status are excluded. Stored feedback supports transparent preference adaptation.
+- a FastAPI and SQLAlchemy backend;
+- a React 19, TypeScript and Vite frontend;
+- SQLite for the default local setup;
+- Alembic migrations;
+- bcrypt password hashing and JWT access/refresh authentication;
+- local filesystem property media storage;
+- Docker/Docker Compose deployment.
 
-### New APIs
-- `POST /api/nlp/extract` — extract structured preferences from text.
-- `POST /api/recommendations` — rank properties (existing API remains compatible).
-- `POST /api/feedback` — create buyer feedback (`Interested`, `Not Interested`, `Shortlisted`, `Contacted`).
-- `GET /api/feedback?buyer_key=...` — retrieve buyer feedback.
+> This repository is an application MVP. SQLite and local media storage are convenient for development and single-instance deployments; PostgreSQL, object storage and production secrets infrastructure should be added for a horizontally scaled production deployment.
 
-### Database migrations
-Alembic configuration is in `alembic.ini` with migrations in `migrations/`. Run `alembic upgrade head`. Startup also uses SQLAlchemy metadata creation for local compatibility.
+---
 
-## React frontend
+## Table of contents
 
-The production React 19 interface is in `frontend/`. It connects to the existing FastAPI routes through the `/api` Vite proxy.
+- [Key features](#key-features)
+- [Architecture](#architecture)
+- [Technology stack](#technology-stack)
+- [Repository layout](#repository-layout)
+- [Prerequisites](#prerequisites)
+- [Local setup](#local-setup)
+- [Configuration](#configuration)
+- [Super Admin bootstrap and password reset](#super-admin-bootstrap-and-password-reset)
+- [Database and migrations](#database-and-migrations)
+- [Run the application](#run-the-application)
+- [Docker and Docker Compose](#docker-and-docker-compose)
+- [Authentication and RBAC](#authentication-and-rbac)
+- [API reference](#api-reference)
+- [Property media](#property-media)
+- [CSV inventory import](#csv-inventory-import)
+- [Recommendation engine](#recommendation-engine)
+- [Frontend](#frontend)
+- [Testing](#testing)
+- [Troubleshooting](#troubleshooting)
+- [Security notes](#security-notes)
+- [Known implementation considerations](#known-implementation-considerations)
 
-### Frontend setup
-```bash
-cd frontend
-npm install
-npm run dev
+---
+
+## Key features
+
+### Inventory and property management
+
+- Shared property inventory visible to authenticated users.
+- Add properties.
+- Edit properties owned by the current regular user.
+- Super Admin edit/delete controls for properties across users.
+- Regular-user delete of owned properties.
+- Ownership metadata and owner display name.
+- Property detail view and shared media gallery.
+- CSV inventory import.
+
+### Authentication and authorization
+
+- User registration.
+- Login using email or normalized phone number.
+- JWT access and refresh tokens.
+- Current-user endpoint.
+- Password change.
+- Regular `user` and `super_admin` roles.
+- Backend ownership and role checks.
+- Protected frontend routes.
+- Super Admin user-management endpoints.
+- Environment-variable-based Super Admin bootstrap.
+- Controlled existing-Super-Admin password reset.
+
+### Media
+
+- Multiple image and video selection.
+- Drag-and-drop media selection.
+- Image/video previews.
+- Remove selected files before upload.
+- Upload progress in the uploader.
+- Existing-media management while editing.
+- Primary image selection.
+- Local UUID-based media filenames.
+- Media metadata in SQL; binary files on disk.
+- Property media limits and validation.
+
+### Discovery and leads
+
+- Rule-based NLP requirement extraction.
+- Explainable weighted property ranking.
+- Buyer feedback and preference personalization.
+- Lead capture.
+- Lead-management interface.
+- Inventory, recommendations and dashboard views.
+
+---
+
+## Architecture
+
+```text
+Browser
+  |
+  | React / TypeScript
+  v
+Vite (development) or Nginx (Docker)  ---- /api ----> FastAPI
+                                                        |
+                                                        | SQLAlchemy
+                                                        v
+                                                    SQLite/PostgreSQL
+
+FastAPI -> local property media directory (or future storage adapter)
 ```
 
-With the backend running at `http://127.0.0.1:8000`, open `http://127.0.0.1:5173`. Vite forwards `/api` requests to FastAPI. To type-check and create a production build:
-```bash
-npm run build
+The frontend development server proxies `/api` to `http://127.0.0.1:8000`. The Docker frontend uses Nginx and proxies `/api/` to `http://property-recommendation:8000`.
+
+The backend is modularized around:
+
+- `app/models` — SQLAlchemy models.
+- `app/schemas` — Pydantic request/response schemas.
+- `app/routes` — FastAPI routes.
+- `app/services` — inventory, auth, recommendation, NLP and media logic.
+- `app/db` — engine/session setup.
+- `migrations` — Alembic migrations.
+- `frontend/src` — React application.
+
+---
+
+## Technology stack
+
+### Backend
+
+- Python 3.11+ recommended (Docker currently uses Python 3.12).
+- FastAPI.
+- SQLAlchemy 2.
+- Pydantic 2.
+- Alembic.
+- python-jose for JWT.
+- Passlib/bcrypt for password hashing.
+- python-multipart for uploads.
+- pytest/httpx for tests.
+- Pillow for optional image thumbnail generation.
+
+### Frontend
+
+- React 19.
+- React Router.
+- TypeScript.
+- Vite.
+- Axios.
+- Tailwind CSS.
+- Lucide icons.
+
+---
+
+## Repository layout
+
+```text
+.
+├── app/
+│   ├── core/
+│   │   └── config.py
+│   ├── db/
+│   │   └── session.py
+│   ├── models/
+│   │   ├── user.py
+│   │   ├── property.py
+│   │   ├── property_media.py
+│   │   ├── lead.py
+│   │   └── feedback.py
+│   ├── routes/
+│   │   ├── auth.py
+│   │   ├── users.py
+│   │   ├── api.py
+│   │   ├── media.py
+│   │   └── pages.py
+│   ├── schemas/
+│   ├── services/
+│   │   ├── auth/
+│   │   ├── media/
+│   │   ├── nlp/
+│   │   ├── recommendation/
+│   │   ├── inventory.py
+│   │   └── lead.py
+│   ├── main.py
+│   └── seed.py
+├── frontend/
+│   ├── src/
+│   │   ├── context/
+│   │   ├── hooks/
+│   │   ├── components/
+│   │   ├── pages/
+│   │   ├── services/
+│   │   └── types/
+│   ├── Dockerfile
+│   ├── nginx.conf
+│   └── vite.config.ts
+├── migrations/
+│   └── versions/
+├── tests/
+├── storage/
+│   └── properties/
+├── alembic.ini
+├── docker-compose.yml
+├── Dockerfile
+├── requirements.txt
+└── README.md
 ```
 
-### Docker
-The root `docker-compose.yml` runs both services:
-```bash
-docker compose up --build
+Actual paths should be treated as authoritative if this README and a later code change differ.
+
+---
+
+## Prerequisites
+
+For local development:
+
+- Python 3.11 or newer.
+- Node.js 22 and npm (Node 22 is used by the frontend Docker build).
+- A virtual-environment tool such as `venv`.
+- Optional: Docker Desktop or Docker Engine for Compose deployment.
+
+For Windows PowerShell, activate a virtual environment with:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
 ```
-The frontend is available at `http://localhost:5173` and proxies `/api` to the backend container.
 
-### Property media
+If PowerShell blocks activation, use Command Prompt:
 
-- Supported images: JPG/JPEG, PNG, WEBP (maximum 15 per property, 10 MB each).
-- Supported videos: MP4, WEBM, MOV (maximum 3 per property, 100 MB each).
-- Media is validated using extension, MIME type and file signatures. UUID filenames are stored on local disk under `storage/properties/{images,videos}`; database rows store metadata and storage references only.
-- API: `POST`, `GET`, `DELETE /api/properties/{property_id}/media[/{media_id}]`; `PATCH /api/properties/{property_id}/media/{media_id}/primary`; `PATCH /api/properties/{property_id}/media/reorder`; `GET /api/media/{media_id}/file`.
-- Set `PROPERTY_MEDIA_ROOT` to change the local media root (default `<project>/storage/properties`). Docker mounts `property_media:/app/storage/properties`, separate from application/container temporary files.
-- Frontend inventory, add/edit media dialogs, property details and recommendation cards use the media API. Uploaded media persists across backend container restarts when Docker's `property_media` volume is retained.
+```bat
+.venv\Scripts\activate.bat
+```
 
-### Backend integration
-- `GET /api/properties` — inventory and dashboard data
-- `POST /api/properties` — add inventory
-- `POST /api/inventory/import` — multipart CSV upload
-- `POST /api/recommendations` — score inventory and optionally register the buyer lead
-- `GET /api/leads` — registered lead requirements
+---
 
-The dashboard derives location and budget distributions from available property records. The backend does not expose recommendation history, so the recent recommendation activity panel shows available registered buyer requirements rather than inventing historical recommendations.
+## Local setup
 
-A modular MVP inspired by Fortiv Solutions' AI Property Recommendation workflow. It captures buyer requirements, ranks available inventory across budget, micro-location, BHK, carpet area, property type, amenities and possession timeline, and stores leads plus recommendation history.
+### 1. Create the backend environment
 
-## Stack
-- Python 3.11+
-- FastAPI + Jinja2 (web frontend)
-- SQLAlchemy + SQLite (easy local setup; PostgreSQL-ready)
-- Pydantic validation
-- Pytest
+From the repository root:
 
-## Features
-- Buyer requirement form and ranked property recommendations
-- Explainable weighted matching score and match reasons
-- Lead capture and recommendation history
-- Property inventory list, create and CSV import
-- Search/filter inventory and API endpoints
-- Responsive dashboard UI
-- Seed dataset for Mumbai locations
-- Modular services, schemas, models, routes and tests
-
-> This is a working MVP using seeded/sample inventory, not a production CRM or WhatsApp integration. The scoring engine is deterministic and explainable; connect real inventory/CRM/channel APIs before production use.
-
-## Run locally
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-source .venv/bin/activate
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
-python -m app.seed
-uvicorn app.main:app --reload
 ```
-Open http://127.0.0.1:8000. API docs: http://127.0.0.1:8000/docs
 
-## Authentication and RBAC
+On Linux/macOS:
 
-Set the following environment variables before startup:
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
 
-- `JWT_SECRET_KEY`: strong random JWT signing key (required outside development).
-- `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` (default `30`)
-- `JWT_REFRESH_TOKEN_EXPIRE_DAYS` (default `7`)
-- `SUPERADMIN_NAME`, `SUPERADMIN_EMAIL`, `SUPERADMIN_PHONE`, `SUPERADMIN_PASSWORD`: bootstrap central Super Admin. No hardcoded credentials are used.
-- `CORS_ALLOWED_ORIGINS` (default `http://localhost:5173`)
+### 2. Initialize or seed the database
 
-On startup, if no Super Admin exists and all bootstrap variables are supplied, the initial Super Admin is created. Legacy properties without ownership are assigned to that administrator. Passwords are bcrypt-hashed and JWT access/refresh tokens are required for protected endpoints.
+The application has local compatibility startup database/table creation. For normal local use, run:
 
-Existing Super Admin accounts are not updated automatically. Set `SUPERADMIN_PASSWORD_RESET=true` together with `SUPERADMIN_PASSWORD` to intentionally reset the existing Super Admin password during startup. The password is never logged. An authenticated Super Admin can also reset a user password with `POST /api/users/{user_id}/password-reset`.
+```bash
+python -m app.seed
+```
 
-Roles:
-- `super_admin`: manage users and all properties/media.
-- `user`: shared inventory visibility, add/delete own properties, and manage media on own properties. Regular users cannot edit properties.
-
-Authentication API:
-- `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`
-- `GET /api/auth/me`, `PUT /api/auth/change-password`
-
-Super Admin user management:
-- `GET /api/users`, `GET /api/users/{user_id}`, `PATCH /api/users/{user_id}/status`, `DELETE /api/users/{user_id}`
-
-Run migrations after upgrading:
+Apply Alembic migrations for migration-managed deployments:
 
 ```bash
 alembic upgrade head
 ```
 
-## Run tests
+Do not run `Base.metadata.drop_all`, recreate/delete the SQLite database, or manually remove `property_recommendations.db` as an upgrade step. Existing users, properties, leads and media metadata should be preserved.
+
+### 3. Install the frontend
+
+```bash
+cd frontend
+npm install
+# or, when package-lock.json should be authoritative:
+npm ci
+cd ..
+```
+
+---
+
+## Configuration
+
+Environment variables are read by the backend. Values are examples only; use secrets management outside development.
+
+### Database
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DATABASE_URL` | `sqlite:///<project>/property_recommendations.db` | SQLAlchemy database URL |
+
+Example PostgreSQL URL:
+
+```text
+postgresql+psycopg2://user:password@host:5432/database
+```
+
+The repository's migrations, SQLite assumptions and Docker setup should be validated before changing the default database to PostgreSQL.
+
+### Authentication
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `JWT_SECRET_KEY` | development fallback | JWT signing secret |
+| `JWT_ALGORITHM` | `HS256` | JWT signing algorithm |
+| `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access-token lifetime |
+| `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated allowed browser origins |
+
+Set a strong, stable `JWT_SECRET_KEY` for every shared/deployed environment. Changing it invalidates issued tokens.
+
+### Super Admin bootstrap
+
+| Variable | Purpose |
+|---|---|
+| `SUPERADMIN_NAME` | Initial Super Admin display name |
+| `SUPERADMIN_EMAIL` | Initial Super Admin email |
+| `SUPERADMIN_PHONE` | Initial Super Admin phone |
+| `SUPERADMIN_PASSWORD` | Initial or controlled reset password |
+| `SUPERADMIN_PASSWORD_RESET` | Set `true`, `1`, or `yes` to reset an existing Super Admin password during startup |
+
+Never commit real passwords or secrets.
+
+### Media storage
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PROPERTY_MEDIA_ROOT` | `<project>/storage/properties` | Local media storage root |
+
+Docker mounts `property_media:/app/storage/properties`.
+
+### PowerShell environment example
+
+```powershell
+$env:DATABASE_URL = "sqlite:///C:/path/to/property_recommendations.db"
+$env:JWT_SECRET_KEY = "<long-random-secret>"
+$env:CORS_ALLOWED_ORIGINS = "http://localhost:5173"
+$env:PROPERTY_MEDIA_ROOT = "C:/path/to/property-media"
+
+$env:SUPERADMIN_NAME = "Central Administrator"
+$env:SUPERADMIN_EMAIL = "admin@example.com"
+$env:SUPERADMIN_PHONE = "+919876543210"
+$env:SUPERADMIN_PASSWORD = "<strong-password>"
+```
+
+An environment variable set in one PowerShell process is not automatically available to another process. Set variables in the shell that starts the backend or pass them through Docker/secret infrastructure.
+
+---
+
+## Super Admin bootstrap and password reset
+
+On startup, the application looks for an account whose role is `super_admin`.
+
+### Creating the initial account
+
+If no Super Admin exists and all required bootstrap variables are supplied, it creates the initial account. Ordinary registration cannot assign `super_admin`.
+
+```powershell
+$env:SUPERADMIN_NAME = "Central Administrator"
+$env:SUPERADMIN_EMAIL = "admin@example.com"
+$env:SUPERADMIN_PHONE = "+919876543210"
+$env:SUPERADMIN_PASSWORD = "<strong-password>"
+```
+
+Start the backend, then sign in with the configured email or a supported equivalent phone format.
+
+If no Super Admin exists but bootstrap variables are missing, startup will not create the account silently. The application should report/configuration should be reviewed before expecting login.
+
+### Existing account behaviour
+
+Existing Super Admin accounts are **not** automatically updated solely because bootstrap variables are present. This prevents unexpected credential changes on every restart.
+
+Startup logs indicate when an existing account was found and that bootstrap variables will not be applied automatically.
+
+### Controlled startup reset
+
+To reset an existing Super Admin password once:
+
+```powershell
+$env:SUPERADMIN_PASSWORD_RESET = "true"
+$env:SUPERADMIN_PASSWORD = "<new-strong-password>"
+```
+
+Start the application. Remove `SUPERADMIN_PASSWORD_RESET` after the reset. The password is hashed and is not logged.
+
+Avoid leaving reset variables enabled in a persistent shell or deployment secret store.
+
+### Authenticated password reset
+
+A Super Admin can reset an account password through:
+
+```text
+POST /api/users/{user_id}/password-reset
+Authorization: Bearer <super-admin-access-token>
+Content-Type: application/json
+
+{"new_password":"<strong-password>"}
+```
+
+The password must be 8–128 characters. This endpoint is separate from a user's normal current-password change endpoint.
+
+### Phone formats
+
+The backend normalizes supported Indian input formats consistently:
+
+- `9876543210`
+- `919876543210`
+- `+919876543210`
+
+The canonical stored format is intended to be international E.164-style `+...` for newly registered accounts. International numbers are supported when they match the configured phone pattern. If legacy records have different formats, startup/login code handles compatible candidates where possible and logs normalization collisions instead of overwriting/deleting users.
+
+The live database may contain legacy records that differ in format. Do not manually delete or merge records unless duplicates are deliberately reconciled and backed up.
+
+---
+
+## Database and migrations
+
+The default SQLite database is `property_recommendations.db` at the project root.
+
+Alembic configuration is in `alembic.ini`, with migration scripts in `migrations/versions`.
+
+Common commands:
+
+```bash
+alembic current
+alembic heads
+alembic upgrade head
+alembic downgrade -1
+```
+
+To create a migration after intentional model changes:
+
+```bash
+alembic revision --autogenerate -m "describe change"
+```
+
+Review generated migrations carefully, especially:
+
+- SQLite ALTER TABLE limitations;
+- existing-property owner backfill;
+- unique constraints;
+- nullable-to-non-nullable changes;
+- media/property foreign keys.
+
+Startup includes compatibility code for selected existing property-owner data and table creation. Migrations remain the recommended deployment mechanism.
+
+---
+
+## Run the application
+
+### Backend
+
+From the repository root:
+
+```bash
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Using the virtual-environment Python explicitly:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Useful URLs:
+
+- API root: `http://127.0.0.1:8000`
+- Swagger UI: `http://127.0.0.1:8000/docs`
+- OpenAPI JSON: `http://127.0.0.1:8000/openapi.json`
+- Legacy/Jinja pages: `/`
+- Frontend proxy target: `/api`
+
+### Frontend
+
+In another terminal:
+
+```bash
+cd frontend
+npm run dev
+```
+
+Open `http://localhost:5173`.
+
+Vite proxies `/api` to `http://127.0.0.1:8000`.
+
+Type-check and build:
+
+```bash
+cd frontend
+npm run build
+```
+
+The build runs `tsc -b` followed by Vite. Preview a build with:
+
+```bash
+npm run preview
+```
+
+---
+
+## Docker and Docker Compose
+
+The root Compose file runs:
+
+- `property-recommendation` on host port `8000`;
+- `frontend` on host port `5173`;
+- a named `property_media` volume mounted at `/app/storage/properties`.
+
+Start:
+
+```bash
+docker compose up --build
+```
+
+Run in the background:
+
+```bash
+docker compose up -d --build
+```
+
+Stop:
+
+```bash
+docker compose down
+```
+
+To remove the media volume too:
+
+```bash
+docker compose down -v
+```
+
+This deletes uploaded media persisted in the named volume. Do not use this command unless media deletion is intentional.
+
+Open:
+
+- frontend: `http://localhost:5173`
+- backend: `http://localhost:8000`
+- Swagger: `http://localhost:8000/docs`
+
+### Passing environment variables to Compose
+
+The current Compose file should be extended with `environment:` entries or an env_file for authentication and media settings, for example:
+
+```yaml
+services:
+  property-recommendation:
+    environment:
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      SUPERADMIN_NAME: ${SUPERADMIN_NAME}
+      SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL}
+      SUPERADMIN_PHONE: ${SUPERADMIN_PHONE}
+      SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD}
+      PROPERTY_MEDIA_ROOT: /app/storage/properties
+```
+
+Set those values in the shell or an uncommitted `.env` file. Docker Compose variable interpolation and `.env` behaviour should be checked for the target Compose version.
+
+The Docker backend image copies the repository and runs `python -m app.seed` during image build. Confirm that seeding is appropriate for the target environment; production database seeding should be controlled separately.
+
+---
+
+## Authentication and RBAC
+
+### Roles
+
+#### Super Admin
+
+The central Super Admin can:
+
+- manage users;
+- activate/deactivate users;
+- reset user passwords;
+- view shared inventory;
+- add properties;
+- edit/delete properties;
+- manage property media;
+- access Super Admin-only routes.
+
+#### Regular user
+
+A regular user can:
+
+- register/login;
+- view shared inventory;
+- add properties;
+- edit/delete properties it owns;
+- manage media for properties it owns;
+- view its own profile;
+- use recommendation/NLP/lead functionality.
+
+Ownership is checked on the backend. Frontend controls are not an authorization boundary.
+
+### Property permission matrix
+
+| Operation | Regular owner | Regular non-owner | Super Admin |
+|---|---:|---:|---:|
+| View property | Yes | Yes | Yes |
+| Add property | Yes | Yes | Yes |
+| Edit property | Yes | No | Yes |
+| Delete property | Yes | No | Yes |
+| Manage own media | Yes | No | Yes |
+| Manage another user's media | No | No | Yes |
+
+New properties derive `owner_id` from the authenticated JWT. Request owner values must not be trusted.
+
+### JWT strategy
+
+The backend creates access and refresh JWTs. Clients send the access token as:
+
+```text
+Authorization: Bearer <access-token>
+```
+
+Tokens contain user/role identity claims and type/expiration claims. Backend account checks also verify that the referenced user exists and is active.
+
+The repository currently stores frontend tokens in browser `localStorage`. This is convenient but not the strongest production browser-token strategy. For production, prefer a carefully designed secure-cookie/refresh strategy, CSRF protections and server-side refresh revocation according to threat requirements.
+
+Frontend logout is client-side in the current implementation; logout should be upgraded with server-side refresh/session revocation if a stronger revoked-session model is required.
+
+### Login failure behaviour
+
+Frontend users receive generic invalid-credentials responses. Server logs can distinguish unknown account, incorrect password and inactive-account conditions without recording passwords or secrets.
+
+Do not copy passwords, JWTs or reset secrets into logs.
+
+---
+
+## API reference
+
+### Authentication
+
+| Method | Endpoint | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/auth/register` | No | Register regular user |
+| POST | `/api/auth/login` | No | Login with email or phone |
+| POST | `/api/auth/refresh` | Refresh token body | Return access token |
+| POST | `/api/auth/logout` | No/current implementation | Logout response |
+| GET | `/api/auth/me` | Bearer | Current user |
+| PUT | `/api/auth/change-password` | Bearer | Change own password |
+
+Registration example:
+
+```json
+{
+  "full_name": "Example User",
+  "email": "user@example.com",
+  "phone_number": "+919876543210",
+  "password": "StrongPassword1!"
+}
+```
+
+Login example:
+
+```json
+{
+  "identifier": "user@example.com",
+  "password": "StrongPassword1!"
+}
+```
+
+Phone login accepts supported normalized equivalents depending on stored/legacy formats.
+
+### Super Admin user management
+
+| Method | Endpoint | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/users` | Super Admin | List users |
+| GET | `/api/users/me` | Authenticated | Own profile |
+| GET | `/api/users/{user_id}` | Super Admin | User detail |
+| PATCH | `/api/users/{user_id}/status` | Super Admin | Activate/deactivate |
+| DELETE | `/api/users/{user_id}` | Super Admin | Delete user safely |
+| POST | `/api/users/{user_id}/password-reset` | Super Admin | Reset password |
+
+Status request example:
+
+```json
+{"is_active": false}
+```
+
+### Properties
+
+| Method | Endpoint | Auth/permission |
+|---|---|---|
+| GET | `/api/properties` | Authenticated |
+| POST | `/api/properties` | Authenticated |
+| PATCH | `/api/properties/{property_id}` | Super Admin or owner |
+| DELETE | `/api/properties/{property_id}` | Super Admin or owner |
+| POST | `/api/inventory/import` | Existing route (check deployment auth middleware) |
+
+Property create/update fields include:
+
+- `title`
+- `location`
+- `price`
+- `bhk`
+- `carpet_area`
+- `property_type`
+- `possession_date`
+- `amenities`
+- `description`
+- `status`
+
+Do not send `owner_id` as an ownership authority. The backend derives ownership for property creation and should discard untrusted owner fields.
+
+### Leads, NLP and recommendations
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/nlp/extract` | Extract buyer preferences |
+| POST | `/api/recommendations` | Ranked property recommendations |
+| POST | `/api/feedback` | Store buyer feedback |
+| GET | `/api/feedback?buyer_key=...` | Retrieve feedback |
+| GET | `/api/leads` | Registered leads |
+
+Recommendation and NLP routes are kept separate from the matching/ranking engine.
+
+---
+
+## Property media
+
+### Supported formats and limits
+
+Images:
+
+- JPG
+- JPEG
+- PNG
+- WEBP
+- maximum 15 images/property;
+- maximum 10 MB/image.
+
+Videos:
+
+- MP4
+- WEBM
+- MOV
+- maximum 3 videos/property;
+- maximum 100 MB/video.
+
+Validation should not rely on filename or browser MIME alone. The backend uses extension/MIME and file-signature/content checks.
+
+### Media API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/properties/{property_id}/media` | Multipart upload |
+| GET | `/api/properties/{property_id}/media` | List property media |
+| DELETE | `/api/properties/{property_id}/media/{media_id}` | Delete media |
+| PATCH | `/api/properties/{property_id}/media/{media_id}/primary` | Set primary image |
+| PATCH | `/api/properties/{property_id}/media/reorder` | Reorder media |
+| GET | `/api/media/{media_id}/file` | Serve media |
+
+Multipart upload field name:
+
+```text
+files
+```
+
+Example with curl:
+
+```bash
+curl -H "Authorization: Bearer <token>" \
+  -F "files=@photo1.jpg" \
+  -F "files=@photo2.png" \
+  http://localhost:8000/api/properties/1/media
+```
+
+### Storage
+
+Default layout:
+
+```text
+storage/
+└── properties/
+    ├── images/
+    ├── videos/
+    └── thumbnails/
+```
+
+Database rows store media metadata and storage references, not large binaries.
+
+UUID-based filenames prevent use of user-supplied filenames as storage names.
+
+The Docker named volume persists media separately from application/container temporary files.
+
+---
+
+## CSV inventory import
+
+Endpoint:
+
+```text
+POST /api/inventory/import
+```
+
+Use multipart field `file`.
+
+Required CSV headers:
+
+```text
+title,location,price,bhk,carpet_area
+```
+
+Other used headers:
+
+```text
+property_type,possession_date,amenities,description,status
+```
+
+Example:
+
+```csv
+title,location,price,bhk,carpet_area,property_type,possession_date,amenities,description,status
+"Sunset Homes","Powai",15000000,2,760,Apartment,2026-10-31,"Parking|Gym","Near metro","active"
+```
+
+Amenities should be pipe-separated for each CSV row. Prices are INR.
+
+---
+
+## Recommendation engine
+
+The NLP service extracts structured requirements from natural-language text. The recommendation engine remains deterministic and is not represented as an ML-trained model.
+
+Default ranking components are:
+
+- budget;
+- location;
+- configuration;
+- carpet area;
+- property type;
+- amenities;
+- possession.
+
+Inactive/sold properties are excluded. Each component produces a score, properties are weighted and explainable reasons/ranking breakdowns are returned.
+
+Media and authentication changes should not alter recommendation scoring; media is discovery presentation data.
+
+---
+
+## Frontend
+
+Frontend entry points include:
+
+- Login.
+- Register.
+- Dashboard.
+- Recommendations.
+- Property inventory.
+- Property detail/gallery.
+- Leads.
+- Profile.
+- Super Admin user management.
+
+Authenticated routing is enforced with frontend guards. Backend authorization remains mandatory.
+
+Regular users:
+
+- see shared inventory;
+- can add properties;
+- can edit/delete owned properties;
+- should not see/receive edit capability for non-owned listings.
+
+Super Admin:
+
+- can edit/delete across properties;
+- can access user management.
+
+The frontend media and edit flows are in `frontend/src/pages/Properties.tsx`, `frontend/src/components/properties`, and related services.
+
+---
+
+## Testing
+
+Backend:
+
 ```bash
 pytest -q
 ```
 
-## CSV import
-Upload a CSV at `/inventory/import`. Required headers: `title,location,price,bhk,carpet_area,property_type, possession_date` (space before possession_date is not required). Optional: `amenities,description,status,latitude,longitude`. Amenities can be pipe-separated, e.g. `Parking|Gym|Pool`. Price is in INR.
+Focused authentication tests:
 
-## Project structure
-```text
-app/
-  core/config.py
-  db/session.py
-  models/property.py
-  models/lead.py
-  schemas/property.py
-  schemas/lead.py
-  services/recommendation.py
-  services/inventory.py
-  services/lead.py
-  routes/pages.py
-  routes/api.py
-  templates/
-  static/
-  main.py
-  seed.py
-tests/
+```bash
+pytest tests/test_auth_rbac.py -q
 ```
 
-## Recommendation model
-Default weights: budget 30%, location 25%, BHK 15%, area 10%, property type 5%, amenities 10%, possession 5%. Hard exclusions (inactive listing, incompatible property type when specified) are removed; remaining preferences contribute a 0–100 score. Results include match reasons and are sorted by score.
+Test media with temporary directories and do not write test uploads to production storage.
 
-## Production next steps
-1. Replace SQLite with PostgreSQL and configure migrations.
-2. Add authentication, role-based access, audit logs and tenant isolation.
-3. Connect CRM (e.g. Zoho, HubSpot, LeadSquared) through secure adapters.
-4. Add WhatsApp/email integrations with consent and templates.
-5. Add geospatial distance, project/unit hierarchy, pricing breakdown and availability sync.
-6. Add monitoring, rate limiting, secrets management and deployment configuration.
-#   p r o p e r t y M a n a g e m e n t  
- 
+Frontend type-check and build:
+
+```bash
+cd frontend
+npm run build
+```
+
+Common test coverage areas:
+
+- registration and duplicate identities;
+- email and phone login;
+- incorrect/inactive-account handling;
+- JWT and refresh;
+- Super Admin restrictions;
+- owned/non-owned property edit/delete;
+- media ownership;
+- media validation and limits;
+- recommendation/NLP regressions;
+- frontend production build.
+
+After changes, run:
+
+```bash
+pytest -q
+cd frontend
+npm run build
+```
+
+---
+
+## Troubleshooting
+
+### Frontend says Invalid credentials
+
+Check:
+
+1. Backend process started with the same database and environment as expected.
+2. Super Admin account exists in that database.
+3. Email/phone format matches a stored account or supported legacy format.
+4. Password belongs to that existing account.
+5. Account is active.
+6. `JWT_SECRET_KEY` is stable.
+7. Frontend is proxying `/api` to the backend.
+
+An existing Super Admin password is not automatically changed from bootstrap variables. Use controlled `SUPERADMIN_PASSWORD_RESET=true` or an authenticated reset mechanism.
+
+### Phone login ambiguity or startup normalization collision
+
+Legacy phone records may represent the same number with:
+
+- `9876543210`
+- `919876543210`
+- `+919876543210`
+
+Do not delete or merge accounts automatically. Review duplicate underlying numbers and reconcile deliberately. Backup the database first.
+
+### Backend cannot be reached
+
+- verify port `8000` is not occupied;
+- verify CORS origin;
+- verify Vite proxy/Docker Nginx proxy;
+- inspect backend startup logs;
+- open `/docs` to confirm FastAPI is running.
+
+### Docker cannot connect or media is lost
+
+- verify Docker Desktop/Engine is running;
+- run `docker compose config`;
+- do not use `docker compose down -v` if media should persist;
+- verify `property_media` is mounted at `/app/storage/properties`;
+- verify backend environment variables in the Compose service.
+
+### Frontend build fails
+
+- run `npm ci`;
+- confirm Node/npm versions;
+- run `npm run build`;
+- inspect TypeScript errors before Vite output.
+
+---
+
+## Security notes
+
+- Never commit passwords, JWT secrets or reset secrets.
+- Use HTTPS and strong random JWT secrets in deployed environments.
+- Never store plaintext passwords.
+- Keep bcrypt/passlib and JWT dependencies updated.
+- Keep role/owner fields out of ordinary registration/property payload authority.
+- Enforce all checks on the backend.
+- Validate file extension, MIME and content/signature.
+- Avoid path traversal and directory-listing exposure.
+- Use range-aware serving for browser-compatible video playback where implemented.
+- Restrict CORS and proxy exposure.
+- Add rate limiting, refresh revocation and audit logs for production.
+- Consider secure HttpOnly cookies rather than `localStorage` for sensitive production deployments.
+- Restrict Docker socket/cloud metadata access and media volume permissions.
+
+---
+
+## Known implementation considerations
+
+- Local SQLite and startup table compatibility are convenient but should not be treated as a production migration strategy.
+- Existing regular-user edit capability differs from earlier drafts that said regular users could not edit. The current backend property route allows owners to edit their own listings.
+- User deletion property ownership handling should be reviewed carefully for production; do not silently delete properties when removing users.
+- Server-side refresh/logout revocation and mature secure-cookie CSRF handling may require additional implementation.
+- Media range requests, full-screen galleries and thumbnail-generation quality should be tested against real browser formats.
+- Docker environment/secret passing must be configured explicitly; Compose does not infer host shell variables unless passed/interpolated.
+- The Docker image runs seed/build-time behavior that may be unsuitable for all production databases.
+
+---
+
+## License
+
+Add the project's intended license here. No license is asserted by this README alone.
