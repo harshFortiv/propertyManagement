@@ -1,0 +1,15 @@
+services:
+  property-recommendation:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - property_media:/app/storage/properties
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - property-recommendation
+volumes:
+  property_media:

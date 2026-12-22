@@ -1,0 +1,10 @@
+const form=document.getElementById("recommendForm"), area=document.getElementById("resultsArea"), count=document.getElementById("resultCount");
+const money=n=>"₹"+Number(n).toLocaleString("en-IN");
+form.addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(form), amenities=[...form.querySelectorAll('input[name="amenities"]:checked')].map(x=>x.value);
+const preferences={location:f.get("location"),budget_min:Number(f.get("budget_min")||0),budget_max:Number(f.get("budget_max")),bhk:Number(f.get("bhk")||0),min_area:Number(f.get("min_area")||0),property_type:f.get("property_type"),possession:f.get("possession"),amenities};
+const lead={name:f.get("name"),email:f.get("email"),phone:f.get("phone")};
+area.innerHTML='<div class="empty"><h3>Analysing inventory…</h3><p>Evaluating buyer preferences against active listings.</p></div>';count.textContent="MATCHING";
+try{const r=await fetch("/api/recommendations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({preferences,lead,limit:10})});if(!r.ok)throw new Error((await r.json()).detail||"Request failed");const data=await r.json();count.textContent=`${data.count} MATCHES`;
+if(!data.count){area.innerHTML='<div class="empty"><h3>No matching properties found</h3><p>Try widening the budget, location or configuration.</p></div>';return}
+area.innerHTML=data.recommendations.map((x,i)=>{const p=x.property;return `<article class="property-card"><div class="card-head"><div><h3>${p.title}</h3><div class="loc">${p.location} · ${p.property_type}</div></div><div class="score">${x.score}%<small>MATCH SCORE</small></div></div><div class="bar"><span style="width:${x.score}%"></span></div><div class="facts"><span>${p.bhk?p.bhk+" BHK":"Commercial"}</span><span>${p.carpet_area.toLocaleString()} sq ft</span><b>${money(p.price)}</b><span>Possession ${p.possession_date}</span></div><div class="reasons">${x.reasons.map(y=>`<span class="reason">${y}</span>`).join("")}</div></article>`}).join("");
+}catch(err){area.innerHTML=`<div class="empty"><h3>Unable to generate shortlist</h3><p>${err.message}</p></div>`;count.textContent="ERROR"}});
