@@ -7,7 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.user import PasswordChange, RefreshRequest, UserCreate, UserLogin
+from app.schemas.user import (
+    PasswordChange,
+    ProfileUpdate,
+    RefreshRequest,
+    UserCreate,
+    UserLogin,
+)
 from app.services.auth.password_service import hash_password, verify_password
 from app.services.auth.token_service import create_token, decode_token
 from app.schemas.user import normalize_phone
@@ -33,10 +39,14 @@ def bearer_user(authorization: str | None = Header(default=None), db: Session = 
     return user
 
 
-def super_admin_required(user: User = Depends(bearer_user)):
+def require_super_admin(user: User = Depends(bearer_user)):
     if user.role != "super_admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Super Admin access required")
     return user
+
+
+def super_admin_required(user: User = Depends(bearer_user)):
+    return require_super_admin(user)
 
 
 @router.post("/register")
@@ -120,6 +130,48 @@ def logout():
 def me(user: User = Depends(bearer_user)):
     return {"id": user.id, "full_name": user.full_name, "email": user.email, "phone_number": user.phone_number,
             "role": user.role, "is_active": user.is_active, "created_at": user.created_at, "last_login": user.last_login}
+
+
+@router.patch("/me")
+def update_profile(
+    payload: ProfileUpdate,
+    user: User = Depends(bearer_user),
+    db: Session = Depends(get_db),
+):
+    persistent_user = db.query(User).filter(User.id == user.id).first()
+    if not persistent_user:
+        raise HTTPException(401, "Inactive or unknown account")
+    email = str(payload.email).strip().lower()
+    email_owner = (
+        db.query(User)
+        .filter(User.email == email, User.id != persistent_user.id)
+        .first()
+    )
+    if email_owner:
+        raise HTTPException(409, "Email is already registered")
+    phone_owner = (
+        db.query(User)
+        .filter(
+            User.phone_number == payload.phone_number,
+            User.id != persistent_user.id,
+        )
+        .first()
+    )
+    if phone_owner:
+        raise HTTPException(409, "Phone number is already registered")
+
+    persistent_user.full_name = payload.full_name.strip()
+    persistent_user.email = email
+    persistent_user.phone_number = payload.phone_number
+    db.commit()
+    db.refresh(persistent_user)
+    return {
+        "id": persistent_user.id,
+        "full_name": persistent_user.full_name,
+        "email": persistent_user.email,
+        "phone_number": persistent_user.phone_number,
+        "role": persistent_user.role,
+    }
 
 
 @router.put("/change-password")

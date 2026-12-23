@@ -117,6 +117,11 @@ The backend is modularized around:
 - `app/schemas` — Pydantic request/response schemas.
 - `app/routes` — FastAPI routes.
 - `app/services` — inventory, auth, recommendation, NLP and media logic.
+- `app/integrations` — platform-specific Instagram, WhatsApp, Facebook and website adapters.
+- `app/services/leads` — channel filtering, lead ownership, assignment and activity logic.
+- `app/services/inbox` — conversation/message ownership, read state, assignment and outbound delivery.
+- `app/routes/inbox.py` — authenticated conversation inbox API and SSE updates.
+- `app/routes/integrations.py` — Super Admin-only integration configuration status.
 - `app/db` — engine/session setup.
 - `migrations` — Alembic migrations.
 - `frontend/src` — React application.
@@ -328,6 +333,48 @@ Never commit real passwords or secrets.
 | Variable | Default | Purpose |
 |---|---|---|
 | `PROPERTY_MEDIA_ROOT` | `<project>/storage/properties` | Local media storage root |
+
+### Multi-channel lead integrations
+
+| Variable | Purpose |
+|---|---|
+| `INSTAGRAM_APP_SECRET` | HMAC webhook signature secret |
+| `INSTAGRAM_VERIFY_TOKEN` | Instagram webhook challenge token |
+| `INSTAGRAM_ACCESS_TOKEN` | Instagram Graph API access token |
+| `INSTAGRAM_GRAPH_API_VERSION` | Instagram Graph API version, for example `v21.0` |
+| `INSTAGRAM_PAGE_ACCESS_TOKEN` | Instagram messaging page access token |
+| `INSTAGRAM_PAGE_ID` | Instagram account/page ID used for messaging |
+| `WHATSAPP_APP_SECRET` | HMAC webhook signature secret |
+| `WHATSAPP_VERIFY_TOKEN` | WhatsApp webhook challenge token |
+| `WHATSAPP_ACCESS_TOKEN` | WhatsApp Cloud API access token for future outbound operations |
+| `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp Cloud API phone number ID for future outbound operations |
+| `FACEBOOK_APP_SECRET` | HMAC webhook signature secret |
+| `FACEBOOK_VERIFY_TOKEN` | Facebook webhook challenge token |
+| `FACEBOOK_ACCESS_TOKEN` | Facebook Graph API access token |
+| `FACEBOOK_GRAPH_API_VERSION` | Facebook Graph API version, for example `v21.0` |
+| `FACEBOOK_PAGE_ACCESS_TOKEN` | Facebook Page access token for Messenger |
+| `FACEBOOK_PAGE_ID` | Facebook Page ID used for Messenger |
+
+Do not commit live tokens or application secrets. Webhooks remain disabled with explicit configuration errors until the required environment variables are present.
+
+### Lead and inbox access control
+
+Lead Management, Omnichannel Inbox, lead analytics, conversation/message operations and integration settings are Super Admin-only. The backend applies `require_super_admin` to every corresponding route, and the frontend uses `RoleGuard` and role-aware navigation. Regular users receive HTTP 403 from these APIs, while unauthenticated requests receive HTTP 401.
+
+Regular users continue to access the property dashboard, shared inventory, their own property management, recommendations, property details and profile. Property ownership permissions remain unchanged.
+
+### Profile and recommendation buyer details
+
+The Profile page exposes only name, email and phone number. Authenticated users can edit all three fields through `PATCH /api/auth/me`. Email and phone uniqueness are enforced, and phone numbers are normalized consistently with registration.
+
+The Property Recommendations buyer fields are initialized from the authenticated user's profile. Users can edit those fields before submitting recommendations; changes apply only to that recommendation request and do not modify the saved profile.
+
+For lead isolation, API details and webhook setup, see:
+
+- [Lead management architecture](docs/lead_management.md)
+- [Channel integrations](docs/channel_integrations.md)
+- [Webhook setup](docs/webhook_setup.md)
+- [Omnichannel inbox](docs/inbox.md)
 
 Docker mounts `property_media:/app/storage/properties`.
 

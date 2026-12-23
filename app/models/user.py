@@ -22,3 +22,18 @@ class User(Base):
     last_login: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     properties = relationship("Property", back_populates="owner")
+    assigned_leads = relationship(
+        "Lead",
+        back_populates="assigned_user",
+        foreign_keys="Lead.assigned_user_id",
+    )
+    lead_activities = relationship(
+        "LeadActivity",
+        back_populates="user",
+        foreign_keys="LeadActivity.user_id",
+    )
+    assigned_conversations = relationship(
+        "Conversation",
+        back_populates="assigned_user",
+        foreign_keys="Conversation.assigned_user_id",
+    )

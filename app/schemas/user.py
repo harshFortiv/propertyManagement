@@ -49,6 +49,20 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
+class ProfileUpdate(BaseModel):
+    full_name: str = Field(min_length=2, max_length=180)
+    email: EmailStr
+    phone_number: str
+
+    @field_validator("phone_number")
+    @classmethod
+    def valid_phone(cls, value):
+        normalized = normalize_phone(value)
+        if not PHONE_PATTERN.match(normalized):
+            raise ValueError("Invalid phone number")
+        return normalized
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

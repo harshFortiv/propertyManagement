@@ -1,14 +1,34 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { BarChart3, Building2, Menu, Sparkles, Users, X } from 'lucide-react'
+import {
+  BarChart3,
+  Building2,
+  Inbox,
+  Menu,
+  Settings,
+  Sparkles,
+  UserCircle,
+  Users,
+  X,
+} from 'lucide-react'
 import fortivLogo from '../../assets/fortiv-solutions-logo.png'
 import useAuth from '../../hooks/useAuth'
 
-const nav = [
+const dashboardNav = [
   { to: '/dashboard', label: 'Overview', icon: BarChart3 },
   { to: '/recommendations', label: 'Recommendations', icon: Sparkles },
   { to: '/properties', label: 'Property inventory', icon: Building2 },
+]
+
+const managementNav = [
   { to: '/leads', label: 'Lead management', icon: Users },
+  { to: '/inbox', label: 'Omnichannel inbox', icon: Inbox },
+  { to: '/lead-analytics', label: 'Lead analytics', icon: BarChart3 },
+]
+
+const administrationNav = [
+  { to: '/users', label: 'User management', icon: Users },
+  { to: '/integrations', label: 'Integration settings', icon: Settings },
 ]
 
 export default function AppLayout() {
@@ -26,13 +46,34 @@ export default function AppLayout() {
           <button className="lg:hidden" onClick={() => setOpen(false)}><X /></button>
         </div>
         <nav className="mt-5 space-y-1 px-4">
-          {nav.map(({ to, label, icon: Icon }) => (
+          <p className="px-4 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Dashboard</p>
+          {dashboardNav.map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} onClick={() => setOpen(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-4 py-3 text-sm transition ${isActive ? 'bg-teal-400/15 text-teal-300' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`}>
               <Icon size={18} />{label}
             </NavLink>
           ))}
-          {user?.role === 'super_admin' && <NavLink to="/users" onClick={() => setOpen(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-4 py-3 text-sm ${isActive ? 'bg-teal-400/15 text-teal-300' : 'text-slate-300'}`}><Users size={18}/>User management</NavLink>}
-          <NavLink to="/profile" onClick={() => setOpen(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-4 py-3 text-sm ${isActive ? 'bg-teal-400/15 text-teal-300' : 'text-slate-300'}`}><Users size={18}/>Profile</NavLink>
+          {user?.role === 'super_admin' ? (
+            <>
+              <p className="px-4 pb-2 pt-5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Management</p>
+              {managementNav.map(({ to, label, icon: Icon }) => (
+                <NavLink key={to} to={to} onClick={() => setOpen(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-4 py-3 text-sm ${isActive ? 'bg-teal-400/15 text-teal-300' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`}>
+                  <Icon size={18} />{label}
+                </NavLink>
+              ))}
+              <p className="px-4 pb-2 pt-5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Administration</p>
+              {administrationNav.map(({ to, label, icon: Icon }) => (
+                <NavLink key={to} to={to} onClick={() => setOpen(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-4 py-3 text-sm ${isActive ? 'bg-teal-400/15 text-teal-300' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`}>
+                  <Icon size={18} />{label}
+                </NavLink>
+              ))}
+              <NavLink to="/profile" onClick={() => setOpen(false)} className={({ isActive }) => `mt-3 flex items-center gap-3 rounded-lg px-4 py-3 text-sm ${isActive ? 'bg-teal-400/15 text-teal-300' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`}><UserCircle size={18}/>Profile</NavLink>
+            </>
+          ) : (
+            <>
+              <NavLink to="/my-properties" onClick={() => setOpen(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-4 py-3 text-sm ${isActive ? 'bg-teal-400/15 text-teal-300' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`}><Building2 size={18}/>My properties</NavLink>
+              <NavLink to="/profile" onClick={() => setOpen(false)} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-4 py-3 text-sm ${isActive ? 'bg-teal-400/15 text-teal-300' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`}><UserCircle size={18}/>Profile</NavLink>
+            </>
+          )}
         </nav>
         <div className="absolute bottom-6 left-4 right-4 rounded-xl border border-white/10 bg-white/5 p-4">
           <p className="text-xs text-slate-400">Workspace</p><p className="mt-1 text-sm font-medium">{user?.full_name}</p><p className="text-xs text-slate-400">{user?.role}</p><button onClick={logout} className="mt-3 text-xs text-teal-300">Logout</button>

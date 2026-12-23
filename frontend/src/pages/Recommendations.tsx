@@ -4,13 +4,18 @@ import { Sparkles } from 'lucide-react'
 import { recommendationService } from '../services/recommendationService'
 import type { Recommendation } from '../types/api'
 import { mediaService } from '../services/mediaService'
+import useAuth from '../hooks/useAuth'
 
 const initial = { name:'', email:'', phone:'', location:'', budget_min:'', budget_max:'', bhk:'', min_area:'', property_type:'', possession:'', amenities:'' }
 
 export default function Recommendations() {
+  const {user}=useAuth()
   const [form,setForm]=useState(initial); const [results,setResults]=useState<Recommendation[]>([]); const [loading,setLoading]=useState(false); const [error,setError]=useState(''); const [submitted,setSubmitted]=useState(false); const [sort,setSort]=useState('score')
   const [dream,setDream]=useState(''); const [extractLoading,setExtractLoading]=useState(false); const [extracted,setExtracted]=useState<Record<string,string|number>>({})
   const [thumbs,setThumbs]=useState<Record<number,string>>({})
+  useEffect(()=>{
+    if(user) setForm(current=>({...current,name:user.full_name,email:user.email,phone:user.phone_number}))
+  },[user])
   useEffect(()=>{results.forEach(r=>mediaService.list(r.property.id).then(media=>{const primary=media.find(m=>m.is_primary&&m.media_type==='image')||media.find(m=>m.media_type==='image');if(primary)setThumbs(current=>({...current,[r.property.id]:primary.file_url}))}).catch(()=>{}))},[results])
   const extract=async()=>{
     if(!dream.trim()) return

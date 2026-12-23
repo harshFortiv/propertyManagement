@@ -1,14 +1,26 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from app.core.config import APP_NAME
+from app.core.config import APP_NAME, DATABASE_URL
 from app.db.session import Base, engine, SessionLocal
-from app.models import Property, Lead, User, PropertyMedia
+from app.models import (
+    Property,
+    Lead,
+    User,
+    PropertyMedia,
+    LeadActivity,
+    Conversation,
+    Message,
+)
 from app.routes.api import router as api_router
 from app.routes.pages import router as pages_router
 from app.routes.media import router as media_router
 from app.routes.auth import router as auth_router
 from app.routes.users import router as users_router
+from app.routes.leads import router as leads_router
+from app.routes.webhooks import router as webhooks_router
+from app.routes.inbox import router as inbox_router
+from app.routes.integrations import router as integrations_router
 from app.services.auth.password_service import hash_password
 import os
 import logging
@@ -25,6 +37,61 @@ if "properties" in inspector.get_table_names() and "owner_id" not in [c["name"] 
         connection.execute(text("ALTER TABLE properties ADD COLUMN owner_id INTEGER"))
 
 Base.metadata.create_all(bind=engine)
+
+inspector = inspect(engine)
+if "leads" in inspector.get_table_names() and DATABASE_URL.startswith("sqlite"):
+    lead_columns = {column["name"] for column in inspector.get_columns("leads")}
+    lead_additions = {
+        "source_channel": "TEXT NOT NULL DEFAULT 'website'",
+        "external_lead_id": "TEXT",
+        "source_campaign": "TEXT NOT NULL DEFAULT ''",
+        "source_ad_id": "TEXT NOT NULL DEFAULT ''",
+        "message": "TEXT NOT NULL DEFAULT ''",
+        "status": "TEXT NOT NULL DEFAULT 'new'",
+        "assigned_user_id": "INTEGER",
+        "created_at": "DATETIME",
+        "updated_at": "DATETIME",
+    }
+    with engine.begin() as connection:
+        for column, definition in lead_additions.items():
+            if column not in lead_columns:
+                connection.execute(
+                    text(f"ALTER TABLE leads ADD COLUMN {column} {definition}")
+                )
+        connection.execute(
+            text(
+                "UPDATE leads SET source_channel = 'website' "
+                "WHERE source_channel IS NULL"
+            )
+        )
+        connection.execute(
+            text("UPDATE leads SET status = 'new' WHERE status IS NULL")
+        )
+        connection.execute(
+            text(
+                "UPDATE leads SET created_at = CURRENT_TIMESTAMP "
+                "WHERE created_at IS NULL"
+            )
+        )
+        connection.execute(
+            text(
+                "UPDATE leads SET updated_at = CURRENT_TIMESTAMP "
+                "WHERE updated_at IS NULL"
+            )
+        )
+        for index_sql in [
+            "CREATE INDEX IF NOT EXISTS ix_leads_source_channel "
+            "ON leads(source_channel)",
+            "CREATE INDEX IF NOT EXISTS ix_leads_status ON leads(status)",
+            "CREATE INDEX IF NOT EXISTS ix_leads_assigned_user_id "
+            "ON leads(assigned_user_id)",
+            "CREATE INDEX IF NOT EXISTS ix_leads_created_at "
+            "ON leads(created_at)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS "
+            "uq_leads_source_channel_external_lead_id "
+            "ON leads(source_channel, external_lead_id)",
+        ]:
+            connection.execute(text(index_sql))
 app = FastAPI(title=APP_NAME, version="1.0.0", description="Buyer-to-property matching and lead workflow")
 app.add_middleware(CORSMiddleware,
     allow_origins=[origin.strip() for origin in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173").split(",")],
@@ -37,6 +104,10 @@ app.include_router(api_router)
 app.include_router(media_router)
 app.include_router(auth_router)
 app.include_router(users_router)
+app.include_router(leads_router)
+app.include_router(webhooks_router)
+app.include_router(inbox_router)
+app.include_router(integrations_router)
 
 
 @app.on_event("startup")

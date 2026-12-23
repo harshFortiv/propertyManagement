@@ -43,6 +43,44 @@ export interface Lead {
   property_type: string
   possession: string
   amenities: string
+  source_channel: 'instagram' | 'whatsapp' | 'facebook' | 'website' | 'manual' | 'other'
+  external_lead_id: string | null
+  source_campaign: string
+  source_ad_id: string
+  message: string
+  status: 'new' | 'contacted' | 'interested' | 'converted'
+  assigned_user_id: number | null
+  assigned_user_name: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface LeadActivity {
+  id: number
+  lead_id: number
+  activity_type: string
+  old_status: string | null
+  new_status: string | null
+  note: string
+  user_id: number | null
+  user_name: string | null
+  created_at: string
+}
+
+export interface LeadAnalyticsSummary {
+  channel: string
+  total: number
+  new: number
+  contacted: number
+  interested: number
+  converted: number
+  conversion_percentage: number
+  average_response_minutes: number | null
+}
+
+export interface LeadAnalyticsResponse {
+  all: LeadAnalyticsSummary
+  channels: LeadAnalyticsSummary[]
 }
 
 export interface Recommendation {
@@ -72,7 +110,7 @@ export interface RecommendationPreferences {
 
 export interface RecommendationRequest {
   preferences: RecommendationPreferences
-  lead: {
+  lead?: {
     name: string
     email: string
     phone: string

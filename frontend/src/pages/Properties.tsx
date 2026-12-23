@@ -9,7 +9,7 @@ import useAuth from '../hooks/useAuth'
 
 const blank = { title:'', location:'', price:'', bhk:'2', carpet_area:'', property_type:'Apartment', possession_date:'2026-12-31', amenities:'', description:'', status:'active' }
 
-export default function Properties() {
+export default function Properties({ mine = false }: { mine?: boolean }) {
   const { user } = useAuth()
   const [properties,setProperties]=useState<Property[]>([])
   const [loading,setLoading]=useState(true)
@@ -31,7 +31,7 @@ export default function Properties() {
 
   const load=()=>{setLoading(true);propertyService.list().then(async items=>{setProperties(items);const entries=await Promise.all(items.map(async p=>[p.id,await mediaService.list(p.id).catch(()=>[])] as const));setInventoryMedia(Object.fromEntries(entries))}).catch((e:Error)=>setError(e.message)).finally(()=>setLoading(false))}
   useEffect(load,[])
-  const filtered=useMemo(()=>properties.filter(p=>p.title.toLowerCase().includes(search.toLowerCase())&&(location?p.location.toLowerCase().includes(location.toLowerCase()):true)&&(bhk?String(p.bhk)===bhk:true)&&(maxPrice?p.price<=Number(maxPrice):true)),[properties,search,location,bhk,maxPrice])
+  const filtered=useMemo(()=>properties.filter(p=>(!mine||p.owner_id===user?.id)&&p.title.toLowerCase().includes(search.toLowerCase())&&(location?p.location.toLowerCase().includes(location.toLowerCase()):true)&&(bhk?String(p.bhk)===bhk:true)&&(maxPrice?p.price<=Number(maxPrice):true)),[properties,search,location,bhk,maxPrice,mine,user?.id])
 
   const openEdit=(property:Property)=>{
     setEditProperty(property)
@@ -66,7 +66,7 @@ export default function Properties() {
 
   return <div className="space-y-5">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><p className="text-sm font-medium text-teal-700">Asset portfolio</p><h1 className="mt-1 text-2xl font-semibold text-[#10233f]">Property inventory</h1></div>
+      <div><p className="text-sm font-medium text-teal-700">Asset portfolio</p><h1 className="mt-1 text-2xl font-semibold text-[#10233f]">{mine?'My properties':'Property inventory'}</h1></div>
       <div className="flex gap-2"><input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={importCsv}/><button onClick={()=>fileRef.current?.click()} className="btn-secondary"><Upload size={17}/>Import CSV</button><button onClick={()=>setAddOpen(true)} className="btn-primary"><Plus size={17}/>Add property</button></div>
     </div>
     {(error||notice)&&<div className={`rounded-lg border p-3 text-sm ${error?'border-red-200 bg-red-50 text-red-700':'border-teal-200 bg-teal-50 text-teal-700'}`}>{error||notice}</div>}

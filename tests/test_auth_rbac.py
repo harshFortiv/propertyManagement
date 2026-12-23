@@ -71,3 +71,63 @@ def test_super_admin_password_reset(client):
                            json={"new_password": "ResetPass1!"})
     assert response.status_code == 200
     assert client.post("/api/auth/login", json={"identifier": "admin@test.local", "password": "ResetPass1!"}).status_code == 200
+
+
+def test_lead_and_inbox_routes_require_authentication(client):
+    from app.main import app
+    from app.routes.auth import bearer_user
+
+    app.dependency_overrides.pop(bearer_user, None)
+    assert client.get("/api/leads").status_code == 401
+    assert client.get("/api/inbox/conversations").status_code == 401
+
+
+def test_user_can_update_profile_fields(client):
+    assert register(client, "profile@example.com", "+919876543212").status_code == 200
+    login_response = client.post(
+        "/api/auth/login",
+        json={"identifier": "profile@example.com", "password": "StrongPass1!"},
+    )
+    token = login_response.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    response = client.patch(
+        "/api/auth/me",
+        headers=headers,
+        json={
+            "full_name": "Updated Profile",
+            "email": "updated-profile@example.com",
+            "phone_number": "9876543213",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["full_name"] == "Updated Profile"
+    assert response.json()["email"] == "updated-profile@example.com"
+    assert response.json()["phone_number"] == "+919876543213"
+
+    me = client.get("/api/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["full_name"] == "Updated Profile"
+    assert me.json()["email"] == "updated-profile@example.com"
+    assert me.json()["phone_number"] == "+919876543213"
+
+
+def test_profile_update_rejects_duplicate_email(client):
+    assert register(client, "first@example.com", "+919876543214").status_code == 200
+    assert register(client, "second@example.com", "+919876543215").status_code == 200
+    login_response = client.post(
+        "/api/auth/login",
+        json={"identifier": "second@example.com", "password": "StrongPass1!"},
+    )
+    headers = {"Authorization": f"Bearer {login_response.json()['access_token']}"}
+
+    response = client.patch(
+        "/api/auth/me",
+        headers=headers,
+        json={
+            "full_name": "Second User",
+            "email": "first@example.com",
+            "phone_number": "+919876543215",
+        },
+    )
+    assert response.status_code == 409

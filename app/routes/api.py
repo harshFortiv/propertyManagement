@@ -136,8 +136,3 @@ def create_feedback(payload: FeedbackRequest, db: Session = Depends(get_db)):
 def get_feedback(buyer_key: str, db: Session = Depends(get_db)):
     rows = db.query(BuyerFeedback).filter(BuyerFeedback.buyer_key == buyer_key).order_by(BuyerFeedback.id.desc()).all()
     return [{"id": r.id, "property_id": r.property_id, "status": r.status, "lead_id": r.lead_id} for r in rows]
-
-@router.get("/leads")
-def leads(db: Session = Depends(get_db)):
-    from app.models.lead import Lead
-    return db.query(Lead).order_by(Lead.id.desc()).all()
