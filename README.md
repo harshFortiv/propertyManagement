@@ -87,8 +87,11 @@ The application combines:
 - Rule-based NLP requirement extraction.
 - Explainable weighted property ranking.
 - Buyer feedback and preference personalization.
-- Lead capture.
-- Lead-management interface.
+- Lead capture from recommendations, website forms and supported messaging channels.
+- Super Admin lead management with channel filters, assignment, status updates and activity history.
+- Omnichannel inbox with conversation filters, read/star/archive states and assignment.
+- Outbound WhatsApp, Instagram and Facebook messages when channel credentials are configured.
+- Integration configuration status and webhook verification for supported channels.
 - Inventory, recommendations and dashboard views.
 
 ---
@@ -142,6 +145,7 @@ The backend is modularized around:
 - python-multipart for uploads.
 - pytest/httpx for tests.
 - Pillow for optional image thumbnail generation.
+- HTTPX for outbound integration requests.
 
 ### Frontend
 
@@ -346,8 +350,9 @@ Never commit real passwords or secrets.
 | `INSTAGRAM_PAGE_ID` | Instagram account/page ID used for messaging |
 | `WHATSAPP_APP_SECRET` | HMAC webhook signature secret |
 | `WHATSAPP_VERIFY_TOKEN` | WhatsApp webhook challenge token |
-| `WHATSAPP_ACCESS_TOKEN` | WhatsApp Cloud API access token for future outbound operations |
-| `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp Cloud API phone number ID for future outbound operations |
+| `WHATSAPP_ACCESS_TOKEN` | WhatsApp Cloud API access token for outbound messaging |
+| `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp Cloud API phone number ID for outbound messaging |
+| `WHATSAPP_GRAPH_API_VERSION` | WhatsApp Graph API version, for example `v21.0` |
 | `FACEBOOK_APP_SECRET` | HMAC webhook signature secret |
 | `FACEBOOK_VERIFY_TOKEN` | Facebook webhook challenge token |
 | `FACEBOOK_ACCESS_TOKEN` | Facebook Graph API access token |
@@ -686,6 +691,7 @@ Do not copy passwords, JWTs or reset secrets into logs.
 | POST | `/api/auth/refresh` | Refresh token body | Return access token |
 | POST | `/api/auth/logout` | No/current implementation | Logout response |
 | GET | `/api/auth/me` | Bearer | Current user |
+| PATCH | `/api/auth/me` | Bearer | Update current profile |
 | PUT | `/api/auth/change-password` | Bearer | Change own password |
 
 Registration example:
@@ -752,7 +758,7 @@ Property create/update fields include:
 
 Do not send `owner_id` as an ownership authority. The backend derives ownership for property creation and should discard untrusted owner fields.
 
-### Leads, NLP and recommendations
+### NLP and recommendations
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -760,9 +766,33 @@ Do not send `owner_id` as an ownership authority. The backend derives ownership 
 | POST | `/api/recommendations` | Ranked property recommendations |
 | POST | `/api/feedback` | Store buyer feedback |
 | GET | `/api/feedback?buyer_key=...` | Retrieve feedback |
-| GET | `/api/leads` | Registered leads |
 
 Recommendation and NLP routes are kept separate from the matching/ranking engine.
+
+### Leads, integrations and inbox
+
+The following routes require a Super Admin account:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/leads` | List and filter leads |
+| GET | `/api/leads/analytics` | Aggregate lead analytics |
+| GET | `/api/leads/channel/{channel}` | List leads for a channel |
+| POST | `/api/leads/manual` | Create a manual lead |
+| PATCH | `/api/leads/{lead_id}/status` | Update lead status |
+| PATCH | `/api/leads/{lead_id}/assign` | Assign a lead |
+| GET | `/api/leads/{lead_id}/activities` | Read lead activity history |
+| GET | `/api/inbox/conversations` | List and filter conversations |
+| GET | `/api/inbox/unread-counts` | Read unread counts by channel |
+| POST | `/api/inbox/conversations/{conversation_id}/messages` | Send an outbound message |
+| PATCH | `/api/inbox/conversations/{conversation_id}/read` | Mark a conversation read |
+| PATCH | `/api/inbox/conversations/{conversation_id}/status` | Update conversation status |
+| PATCH | `/api/inbox/conversations/{conversation_id}/assign` | Assign a conversation |
+| PATCH | `/api/inbox/conversations/{conversation_id}/star` | Star or unstar a conversation |
+| PATCH | `/api/inbox/conversations/{conversation_id}/archive` | Archive or restore a conversation |
+| GET | `/api/integrations/status` | Read integration configuration status |
+
+The inbox also exposes `/api/inbox/events`, an authenticated Server-Sent Events stream for live updates.
 
 ---
 
@@ -897,8 +927,12 @@ Frontend entry points include:
 - Dashboard.
 - Recommendations.
 - Property inventory.
+- My Properties.
 - Property detail/gallery.
-- Leads.
+- Lead Management.
+- Lead Analytics.
+- Omnichannel Inbox.
+- Integration Settings.
 - Profile.
 - Super Admin user management.
 
@@ -953,6 +987,8 @@ Common test coverage areas:
 - owned/non-owned property edit/delete;
 - media ownership;
 - media validation and limits;
+- multichannel lead filtering, assignment and activity;
+- conversation inbox operations and live events;
 - recommendation/NLP regressions;
 - frontend production build.
 
